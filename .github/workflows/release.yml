@@ -1,0 +1,152 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Optional tag name such as v0.3.0; defaults to v<Version> from Directory.Build.props'
+        required: false
+        type: string
+        default: ''
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: powershell
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup .NET 9 SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '9.0.x'
+
+      - name: Resolve version and tag
+        env:
+          INPUT_TAG: ${{ inputs.tag }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ($env:GITHUB_REF_TYPE -eq 'tag') {
+            $tag = $env:GITHUB_REF_NAME.Trim()
+            $version = $tag -replace '^v', ''
+          } elseif (-not [string]::IsNullOrWhiteSpace($env:INPUT_TAG)) {
+            $tag = $env:INPUT_TAG.Trim()
+            $version = $tag -replace '^v', ''
+          } else {
+            [xml]$props = Get-Content -LiteralPath 'Directory.Build.props' -Raw -Encoding UTF8
+            $version = $props.SelectSingleNode('//Version').InnerText.Trim()
+            $tag = "v$version"
+          }
+          if ($version -notmatch '^\d+\.\d+\.\d+(\.\d+)?$') {
+            throw "Invalid release version '$version' resolved from tag '$tag'."
+          }
+          "RELEASE_TAG=$tag" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          "RELEASE_VERSION=$version" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          Write-Host "Resolved release tag=$tag version=$version"
+
+      - name: Ensure Inno Setup 6
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $candidates = @(
+            'C:\Program Files (x86)\Inno Setup 6\ISCC.exe',
+            'C:\Program Files\Inno Setup 6\ISCC.exe'
+          )
+          $found = @($candidates | Where-Object { Test-Path -LiteralPath $_ -PathType Leaf }) | Select-Object -First 1
+          if (-not $found) {
+            $cmd = Get-Command 'ISCC.exe' -ErrorAction SilentlyContinue
+            if ($cmd) { $found = $cmd.Source }
+          }
+          if (-not $found) {
+            Write-Host 'Installing Inno Setup 6 via Chocolatey...'
+            choco install innosetup -y --no-progress
+            if ($LASTEXITCODE -ne 0) {
+              throw "choco install innosetup failed with exit code $LASTEXITCODE."
+            }
+          } else {
+            Write-Host "Inno Setup found: $found"
+          }
+
+      - name: Build, test, and package payload
+        run: |
+          $ErrorActionPreference = 'Stop'
+          .\scripts\publish-release.ps1 -Version $env:RELEASE_VERSION
+
+      - name: Build Windows installer
+        run: |
+          $ErrorActionPreference = 'Stop'
+          .\scripts\build-installer.ps1 -Version $env:RELEASE_VERSION
+
+      - name: Prepare release notes
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $v = $env:RELEASE_VERSION
+          $notesPath = Join-Path $env:RUNNER_TEMP 'release-notes.md'
+          $commitBody = (git log -1 --pretty=format:%B | Out-String).Trim()
+          $headingDownload = [regex]::Unescape('## \u4e0b\u8f7d\u8bf4\u660e')
+          $installerLine = [regex]::Unescape("- **\u5b89\u88c5\u5305\uff08\u63a8\u8350\uff09**\uff1a``MiniProToolkit-Setup-x64-v$v.exe`` \u2014 \u53cc\u51fb\u8fd0\u884c\uff0c\u652f\u6301\u5168\u65b0\u5b89\u88c5\u6216\u4fdd\u7559\u914d\u7f6e\u8986\u76d6\u5347\u7ea7\u3002")
+          $portableLine = [regex]::Unescape("- **\u4fbf\u643a\u7248**\uff1a``MiniProToolkit-x64-v$v.zip`` \u2014 \u89e3\u538b\u540e\u8fd0\u884c ``App\\MiniProToolkit.exe``\uff08\u9700\u7ba1\u7406\u5458\u6743\u9650\uff09\u3002")
+          $hashLine = [regex]::Unescape("- **\u6821\u9a8c\u6587\u4ef6**\uff1a``MiniProToolkit-Setup-x64-v$v.exe.sha256`` / ``MiniProToolkit-x64-v$v.zip.sha256``")
+          $headingNotes = [regex]::Unescape('## \u66f4\u65b0\u5185\u5bb9')
+          $content = @(
+            $headingDownload,
+            '',
+            $installerLine,
+            $portableLine,
+            $hashLine,
+            '',
+            $headingNotes,
+            '',
+            $commitBody
+          ) -join "`n"
+          [System.IO.File]::WriteAllText($notesPath, $content + "`n", (New-Object System.Text.UTF8Encoding($false)))
+          Write-Host "Release notes written to $notesPath"
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $v = $env:RELEASE_VERSION
+          $tag = $env:RELEASE_TAG
+          $notesPath = Join-Path $env:RUNNER_TEMP 'release-notes.md'
+          $title = [regex]::Unescape("MINI PRO \u63a7\u5236\u4e2d\u5fc3 $tag")
+          $assets = @(
+            "dist\installer\MiniProToolkit-Setup-x64-v$v.exe",
+            "dist\installer\MiniProToolkit-Setup-x64-v$v.exe.sha256",
+            "dist\MiniProToolkit-x64-v$v.zip",
+            "dist\MiniProToolkit-x64-v$v.zip.sha256"
+          )
+          foreach ($asset in $assets) {
+            if (-not (Test-Path -LiteralPath $asset -PathType Leaf)) {
+              throw "Missing release asset: $asset"
+            }
+          }
+          gh release view $tag *> $null
+          if ($LASTEXITCODE -eq 0) {
+            Write-Host "Release $tag already exists; updating assets and notes..."
+            gh release upload $tag @assets --clobber
+            if ($LASTEXITCODE -ne 0) { throw "gh release upload failed with exit code $LASTEXITCODE." }
+            gh release edit $tag --title $title --notes-file $notesPath
+            if ($LASTEXITCODE -ne 0) { throw "gh release edit failed with exit code $LASTEXITCODE." }
+          } else {
+            $remoteTag = git ls-remote --tags origin "refs/tags/$tag"
+            $createArgs = @('release', 'create', $tag) + $assets + @('--title', $title, '--notes-file', $notesPath, '--latest')
+            if ([string]::IsNullOrWhiteSpace($remoteTag)) {
+              $createArgs += @('--target', $env:GITHUB_SHA)
+            }
+            Write-Host "Creating GitHub Release $tag..."
+            & gh @createArgs
+            if ($LASTEXITCODE -ne 0) { throw "gh release create failed with exit code $LASTEXITCODE." }
+          }

@@ -4,11 +4,12 @@
 
 > 许可证：主项目采用 **MIT**（[`LICENSE`](LICENSE)），详见[许可证记录](docs/license.md)与[第三方声明](THIRD-PARTY-NOTICES.md)。
 
-## 从 0.2.8 / 0.2.9 平滑升级
+## 下载与安装
 
-1. 如正在运行旧版，先正常退出或直接在管理员 PowerShell 执行升级脚本（脚本会自动优雅关闭旧版）。
-2. 运行生成的 `MiniProToolkit-Setup-x64-v0.3.0.exe` 或 `scripts\upgrade-package.ps1`。沿用相同的 `AppId`、`MiniProToolkitGuardian` 服务名与 `%LOCALAPPDATA%\MiniProToolkit` 数据目录，自动升级程序与 Guardian 服务并保留全部个人设置。
-3. 从开始菜单打开 **MINI PRO 控制中心**。
+前往 [Releases](https://github.com/gengwenguan/MiniProToolkit/releases) 下载最新版本：
+
+- **安装包（推荐）**：`MiniProToolkit-Setup-x64-v0.3.0.exe`，双击运行即可完成安装或覆盖升级（保留原有个人设置）。
+- **便携版**：`MiniProToolkit-x64-v0.3.0.zip`，解压后运行 `App\MiniProToolkit.exe`（需要管理员权限控制风扇）。
 
 ## 主要功能
 
