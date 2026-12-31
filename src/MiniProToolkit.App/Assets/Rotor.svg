@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 200 200">
+  <defs>
+    <linearGradient id="rim" x2=".74" y2="1" gradientUnits="objectBoundingBox">
+      <stop stop-color="#abc0c8"/><stop offset=".3" stop-color="#455e69"/><stop offset=".57" stop-color="#142b38"/><stop offset=".9" stop-color="#66818b"/><stop offset="1" stop-color="#d0dadb"/>
+    </linearGradient>
+    <radialGradient id="well"><stop stop-color="#3b5661"/><stop offset=".73" stop-color="#1a3140"/><stop offset="1" stop-color="#071725"/></radialGradient>
+    <linearGradient id="blade" gradientUnits="userSpaceOnUse" x1="96" y1="29" x2="126" y2="91">
+      <stop stop-color="#cbdddf"/><stop offset=".23" stop-color="#a3b9be"/><stop offset=".59" stop-color="#688590"/><stop offset="1" stop-color="#263d49"/>
+    </linearGradient>
+    <linearGradient id="light" x1=".1" y1="0" x2=".84" y2="1"><stop stop-color="#d9ebec" stop-opacity=".12"/><stop offset=".43" stop-color="#213541" stop-opacity="0"/><stop offset="1" stop-color="#0b1f30" stop-opacity=".38"/></linearGradient>
+    <linearGradient id="hub" x1="0" y1="0" x2=".76" y2="1"><stop stop-color="#b6c6c9"/><stop offset=".33" stop-color="#708994"/><stop offset=".9" stop-color="#253e4b"/><stop offset="1" stop-color="#172e3f"/></linearGradient>
+    <g id="vane">
+      <path d="M91 87C78 68 76 45 92 26C104 24 118 28 128 33C133 36 131 41 127 46C114 60 107 76 108 88C104 94 97 95 91 87Z" fill="#0c202c" transform="translate(1 2)"/>
+      <path d="M91 86C78 67 77 44 92 26C104 24 118 28 128 33C133 36 131 40 127 45C114 59 107 75 108 88C103 93 96 93 91 86Z" fill="url(#blade)"/>
+      <path d="M92 27C105 25 119 29 128 34M92 83C83 65 84 47 94 31" fill="none" stroke="#e2eeee" stroke-opacity=".38" stroke-width="1.15"/>
+    </g>
+  </defs>
+  <circle cx="101" cy="102" r="82" fill="#061622" opacity=".72"/>
+  <circle cx="100" cy="100" r="81" fill="url(#rim)"/>
+  <circle cx="100" cy="100" r="78.5" fill="#102634" stroke="#0b202d" stroke-width="1"/>
+  <circle cx="100" cy="100" r="75.8" fill="url(#well)" stroke="#47616b" stroke-width="1"/>
+  <use xlink:href="#vane"/><use xlink:href="#vane" transform="rotate(51.43 100 100)"/>
+  <use xlink:href="#vane" transform="rotate(102.86 100 100)"/><use xlink:href="#vane" transform="rotate(154.29 100 100)"/>
+  <use xlink:href="#vane" transform="rotate(205.71 100 100)"/><use xlink:href="#vane" transform="rotate(257.14 100 100)"/>
+  <use xlink:href="#vane" transform="rotate(308.57 100 100)"/>
+  <circle cx="100" cy="100" r="75.8" fill="url(#light)"/>
+  <circle cx="101" cy="102" r="21" fill="#152d3b"/>
+  <circle cx="100" cy="100" r="20" fill="url(#hub)" stroke="#b1c5c9" stroke-width=".8"/>
+  <circle cx="100" cy="100" r="15.8" fill="none" stroke="#b9c8cb" opacity=".35" stroke-width=".8"/>
+  <circle cx="100" cy="100" r="4" fill="#a7b9bd"/><circle cx="100" cy="100" r="2.6" fill="#536f7b"/>
+</svg>

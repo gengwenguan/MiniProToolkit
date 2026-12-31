@@ -1,3 +1,4 @@
+using System.IO;
 using Microsoft.Win32;
 
 namespace MiniProToolkit.App;
@@ -9,9 +10,16 @@ internal static class StartupRegistration
 
     public static bool IsEnabled()
     {
-        using var key = Registry.CurrentUser.OpenSubKey(RunKey, writable: false);
-        return key?.GetValue(ValueName) is string value &&
-               value.Contains("MiniProToolkit", StringComparison.OrdinalIgnoreCase);
+        try
+        {
+            using var key = Registry.CurrentUser.OpenSubKey(RunKey, writable: false);
+            return key?.GetValue(ValueName) is string value &&
+                   value.Contains("MiniProToolkit", StringComparison.OrdinalIgnoreCase);
+        }
+        catch (Exception ex) when (ex is UnauthorizedAccessException or System.Security.SecurityException or IOException)
+        {
+            return false;
+        }
     }
 
     public static void SetEnabled(bool enabled)

@@ -245,7 +245,44 @@ public sealed class FanCurveRpmTrackingTests
     }
 
     [Fact]
-    public void ConfigurationAndProfileRoundTripPreserveTargetsAndAllSafetyFields()
+    public void StepJumpToFullDutyDoesNotFalseFaultWhileRamping()
+    {
+        var settings = new FanCurveSettings(
+            [new(3, 40, 1, 2091), new(55, 55, 53, 2700), new(70, 80, 68, 3520), new(82, 100, 80, 4083)],
+            MaximumDutyChangePerTick: 10) { UseTemperatureSteps = true };
+        var engine = new FanCurveEngine(settings, FanCalibration.Default);
+        Assert.Equal(40, engine.Evaluate(Snapshot(40, 2091)).DutyPercent);
+
+        int[] laggingRpms = [2091, 2500, 2900, 3200, 3600, 3900, 4083];
+        FanCurveDecision decision = null!;
+        foreach (var rpm in laggingRpms)
+        {
+            decision = engine.Evaluate(Snapshot(82, rpm));
+            Assert.NotEqual(FanCurveAction.RestoreAutomatic, decision.Action);
+            Assert.False(decision.RpmFeedbackFault);
+        }
+        Assert.Equal(100, engine.CurrentDuty);
+        Assert.Equal(FanCurveRpmTrackingState.Stable, decision.TrackingState);
+    }
+
+    [Fact]
+    public void ZeroRpmDuringRampStillTriggersStallFault()
+    {
+        var settings = new FanCurveSettings(
+            [new(3, 40, 1, 2091), new(82, 100, 80, 4083)],
+            MaximumDutyChangePerTick: 10) { UseTemperatureSteps = true };
+        var engine = new FanCurveEngine(settings, FanCalibration.Default);
+        Assert.Equal(40, engine.Evaluate(Snapshot(40, 2091)).DutyPercent);
+        for (var i = 1; i < FanCurveRpmTrackingController.FaultSampleCount; i++)
+            Assert.NotEqual(FanCurveAction.RestoreAutomatic, engine.Evaluate(Snapshot(82, 0)).Action);
+        var fault = engine.Evaluate(Snapshot(82, 0));
+        Assert.Equal(FanCurveAction.RestoreAutomatic, fault.Action);
+        Assert.True(fault.RpmFeedbackFault);
+        Assert.Equal(FanCurveRpmTrackingState.StallFault, fault.TrackingState);
+    }
+
+    [Fact]
+    public void ConfigurationRoundTripPreservesTargetsAndAllSafetyFields()
     {
         var directory = Path.Combine(Path.GetTempPath(), "MiniProToolkitTests", Guid.NewGuid().ToString());
         Directory.CreateDirectory(directory);
@@ -259,36 +296,20 @@ public sealed class FanCurveRpmTrackingTests
             Assert.Equal(settings.WarningTier, reloaded.WarningTier);
             Assert.Equal(settings.RpmRateLimit, reloaded.RpmRateLimit);
             Assert.True(reloaded.LatchCurveEmergency);
-            var profileStore = new FanProfileStore(Path.Combine(directory, "profiles.json"));
-            profileStore.Save([new("RPM", PowerMode.Balance, settings, ProfileFanMode.Curve)]);
-            var profile = Assert.Single(profileStore.Load());
-            Assert.Equal(settings.Points, profile.FanCurve.Points);
-            Assert.True(profile.FanCurve.LatchCurveEmergency);
-            // Record copies preserve targets without editing the independent duty line.
-            var copy = profile with { Name = "copy", FanCurve = profile.FanCurve with { Points = profile.FanCurve.Points.ToArray() } };
-            Assert.Equal(settings.Points, copy.FanCurve.Points);
-            foreach (var path in new[] { config.Path, profileStore.Path })
-            {
-                var json = JsonNode.Parse(File.ReadAllText(path))!;
-                var curve = path == config.Path ? json : json["profiles"]![0]!;
-                curve["futureField"] = new JsonObject { ["ignored"] = true };
-                File.WriteAllText(path, json.ToJsonString());
-            }
+
+            var json = JsonNode.Parse(File.ReadAllText(config.Path))!;
+            json["futureField"] = new JsonObject { ["ignored"] = true };
+            File.WriteAllText(config.Path, json.ToJsonString());
             Assert.Equal(settings.Points, config.Load().Points);
-            Assert.Equal(settings.Points, Assert.Single(profileStore.Load()).FanCurve.Points);
-            foreach (var path in new[] { config.Path, profileStore.Path })
+
+            json = JsonNode.Parse(File.ReadAllText(config.Path))!;
+            foreach (var point in json["points"]!.AsArray())
             {
-                var json = JsonNode.Parse(File.ReadAllText(path))!;
-                var curve = path == config.Path ? json : json["profiles"]![0]!;
-                foreach (var point in curve["points"]!.AsArray())
-                {
-                    point!.AsObject().Remove("targetRpm");
-                    point["futurePoint"] = 1;
-                }
-                File.WriteAllText(path, json.ToJsonString());
+                point!.AsObject().Remove("targetRpm");
+                point["futurePoint"] = 1;
             }
+            File.WriteAllText(config.Path, json.ToJsonString());
             Assert.False(config.Load().HasExplicitRpmTargets);
-            Assert.False(Assert.Single(profileStore.Load()).FanCurve.HasExplicitRpmTargets);
             Assert.All(FanCurveSettings.Default.Points, point => Assert.Null(point.TargetRpm));
         }
         finally { Directory.Delete(directory, true); }

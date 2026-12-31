@@ -18,6 +18,9 @@ public sealed class FixedRpmControlSession
         "紧急满速锁定保持；请处理温度后显式恢复 EC 自动。";
 
     private readonly FanRpmTargetController _target;
+    private readonly FanCalibration _calibration;
+    private readonly bool _fullRange;
+    private readonly int _regularMinimumRpm;
     private readonly FanRpmFeedbackController _feedback;
     private readonly Action<int> _writeDuty;
     private readonly Action _restoreAutomatic;
@@ -34,13 +37,16 @@ public sealed class FixedRpmControlSession
 
     public FixedRpmControlSession(FanCalibration calibration, Action<int> writeDuty,
         Action restoreAutomatic, TimeProvider? clock = null,
-        int rpmBadSampleTolerance = DefaultRpmBadSampleTolerance)
+        int rpmBadSampleTolerance = DefaultRpmBadSampleTolerance, bool fullRange = false)
     {
         calibration.ValidateForFixedRpm();
         if (rpmBadSampleTolerance is < 0 or > MaximumRpmBadSampleTolerance)
             throw new ArgumentOutOfRangeException(nameof(rpmBadSampleTolerance));
         _target = new(calibration);
-        _feedback = new(calibration);
+        _calibration = calibration;
+        _regularMinimumRpm = calibration.RpmForDuty(FanStopPolicy.RegularMinimumDuty);
+        _fullRange = fullRange;
+        _feedback = new(calibration, minimumDuty: fullRange ? 1 : FanStopPolicy.RegularMinimumDuty);
         _writeDuty = writeDuty;
         _restoreAutomatic = restoreAutomatic;
         _clock = clock ?? TimeProvider.System;
@@ -55,17 +61,21 @@ public sealed class FixedRpmControlSession
     public bool RecoveryRequired { get; private set; }
     public int? RequestedTargetRpm { get; private set; }
     public int? TargetRpm { get; private set; }
+    public int? CurrentDuty => _emergencyDutyHeld ? EmergencyDutyPercent : IsActive ? _feedback.CurrentDuty : null;
     public int? ErrorRpm { get; private set; }
     // Consecutive tolerated invalid Fan1Rpm samples; resets on the first valid reading.
     public int BadRpmSamples => _rpmBadSamples;
     public FanRpmFeedbackState State { get; private set; }
     public string? Fault { get; private set; }
 
+    private FanRpmTargetResult Resolve(int rpm) => _fullRange && rpm < _regularMinimumRpm
+        ? FanStopPolicy.ResolvePositive(_calibration, rpm) : _target.Resolve(rpm);
+
     public FanRpmTargetResult Start(int requestedRpm)
     {
         if (IsEmergencyFullSpeed || (RecoveryRequired && !IsActive))
             throw new InvalidOperationException("请先完成 EC 自动恢复，再设置固定 RPM。");
-        var target = _target.Resolve(requestedRpm);
+        var target = Resolve(requestedRpm);
         Stop();
         RequestedTargetRpm = requestedRpm;
         TargetRpm = target.ClampedRpm;
@@ -79,13 +89,13 @@ public sealed class FixedRpmControlSession
             Fail($"固定 RPM 初始写入失败：{ex.GetBaseException().Message}");
             throw;
         }
-        _feedback.Start(target.ClampedRpm, target.DutyPercent);
+        _feedback.Start(target);
         State = target.WasClamped ? FanRpmFeedbackState.TargetUnreachable : FanRpmFeedbackState.WaitingForRpm;
         _lastTick = _clock.GetTimestamp();
         return target;
     }
 
-    public void Tick(HardwareSnapshot snapshot, bool guardianRunning, bool leaseValid = true)
+    public void Tick(HardwareSnapshot snapshot, bool guardianRunning, bool leaseValid = true, int? requestedRpm = null)
     {
         if (!IsActive && !RecoveryRequired && !_emergencyLatched) return;
         // ControlInterval throttles closed-loop work only (feedback adjustment, bad-RPM
@@ -135,14 +145,28 @@ public sealed class FixedRpmControlSession
             return;
         }
         _rpmBadSamples = 0;
-        var decision = _feedback.Evaluate(snapshot.Fan1Rpm);
+        int previousDuty = _feedback.CurrentDuty;
+        bool retargeted = false;
+        if (requestedRpm is { } requested && requested != RequestedTargetRpm)
+        {
+            var target = Resolve(requested);
+            RequestedTargetRpm = requested;
+            if (TargetRpm != target.ClampedRpm)
+            {
+                TargetRpm = target.ClampedRpm;
+                _feedback.Retarget(target);
+                retargeted = true;
+            }
+        }
+        int floor = _fullRange && TargetRpm < _regularMinimumRpm ? 1 : FanStopPolicy.RegularMinimumDuty;
+        var decision = _feedback.Evaluate(snapshot.Fan1Rpm, floor, skipDutyAdjustment: retargeted);
         ErrorRpm = decision.ErrorRpm;
         State = decision.State;
         if (decision.Action == FanRpmFeedbackAction.Fault)
         {
             Fail(decision.FaultReason ?? "固定 RPM 反馈异常。");
         }
-        else if (decision.Action == FanRpmFeedbackAction.AdjustDuty)
+        else if (decision.DutyPercent != previousDuty)
         {
             try { _writeDuty(decision.DutyPercent); }
             catch (Exception ex) { Fail($"RPM 闭环写入失败：{ex.GetBaseException().Message}"); }

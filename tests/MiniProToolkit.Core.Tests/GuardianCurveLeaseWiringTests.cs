@@ -4,13 +4,9 @@ using Xunit;
 namespace MiniProToolkit.Core.Tests;
 
 /// <summary>
-/// Guards for the curve write path against a lease that expired or was cleared by Guardian while a
-/// pass was still running. Two layers are checked and neither touches hardware, EC, the GUI or a
-/// real lease path: (1) the atomic renewal in <see cref="GuardianLeaseStore"/> refuses to publish a
-/// record it does not own and cannot be raced by a compare-and-clear, and (2) the App source keeps
-/// that renewal immediately before every non-takeover hardware write (curve target, polling
-/// heartbeat, calibration loop), with no unconditional publication left in those paths while the
-/// explicit takeover and the closing hand-back stay in place.
+/// Guards for the curve and low-duty write paths against a lease that expired or was cleared by
+/// Guardian while a pass was still running, plus source-level wiring guards on the real
+/// <c>FanWindow.xaml.cs</c> and <c>GuardianLeasedFanTarget.cs</c> files.
 /// </summary>
 public sealed class GuardianCurveLeaseWiringTests
 {
@@ -19,9 +15,6 @@ public sealed class GuardianCurveLeaseWiringTests
     [Fact]
     public void OpenGateWithAClearedLeaseWritesNothingAndRecreatesNothing()
     {
-        // The gate holds the verdict of the pass that read a lease Guardian has since cleared.
-        // Order is the production one (mirrored by the source guard below): gate -> atomic renewal
-        // -> hardware write. The renewal fails, so the hardware write count stays zero.
         var (directory, path) = CreateLeaseDirectory();
         var store = new GuardianLeaseStore(path);
         var start = DateTimeOffset.UtcNow.AddMinutes(-5);
@@ -64,7 +57,6 @@ public sealed class GuardianCurveLeaseWiringTests
         var now = DateTimeOffset.UtcNow;
         try
         {
-            // The pass read this record while it was fresh; hardware access outlived the timeout.
             store.WriteActive(1234, "fan-curve", now.AddSeconds(-4), start);
             var late = now.AddSeconds(10);
 
@@ -92,154 +84,80 @@ public sealed class GuardianCurveLeaseWiringTests
     public void CurveTargetRenewsTheLeaseImmediatelyBeforeTheHardwareWrite()
     {
         var source = ReadAppSource("GuardianLeasedFanTarget.cs");
-        var writeDuty = SourceBetween(source, "private void WriteDuty(int dutyPercent)", "public void RestoreAutomatic");
+        var writeDuty = SourceBetween(source, "private void WriteDuty(int dutyPercent,", "public void RestoreAutomatic");
 
         var renew = writeDuty.IndexOf("TryRenewOwnedFresh", StringComparison.Ordinal);
         var hardwareWrite = writeDuty.IndexOf("_hardware.SetCurveDuty", StringComparison.Ordinal);
         Assert.True(renew >= 0, "the curve target must renew the lease atomically before writing");
         Assert.True(hardwareWrite > renew, "the lease renewal must precede the hardware setter");
-        // Compare-and-swap with a clock delegate: the store, not the target, decides when "now" is.
+        Assert.True(writeDuty.IndexOf("_hardware.SetLowDuty", StringComparison.Ordinal) > renew,
+            "the same pre-write renewal must precede a low-duty or stop write");
         Assert.Contains("() => DateTimeOffset.UtcNow", writeDuty, StringComparison.Ordinal);
         Assert.Contains("GuardianCurveWriteLeasePolicy.ControlLeaseTimeout", writeDuty, StringComparison.Ordinal);
-
-        // The old unconditional publication is gone: a curve write cannot create or revive a lease.
         Assert.DoesNotContain("WriteActive", source, StringComparison.Ordinal);
-        Assert.DoesNotContain("WriteActive", writeDuty, StringComparison.Ordinal);
     }
 
     [Fact]
-    public void CurveTargetKeepsThePassGateInFrontOfTheWrite()
+    public void CurveTargetKeepsThePassGateInFrontOfWritesAndClearsOwnedRecord()
     {
         var source = ReadAppSource("GuardianLeasedFanTarget.cs");
         var setCurveDuty = SourceBetween(source, "public void SetCurveDuty(int dutyPercent)", "private void WriteDuty");
-
         Assert.Contains("_leaseGate.TryWrite(() => WriteDuty(dutyPercent))", setCurveDuty, StringComparison.Ordinal);
+        Assert.Contains("_leaseGate.TryWrite(() => WriteDuty(duty, sample))", setCurveDuty, StringComparison.Ordinal);
         Assert.DoesNotContain("WriteActive", setCurveDuty, StringComparison.Ordinal);
-        // A refused write must stay on the existing fail path (restore automatic, gate closed).
         Assert.Contains("throw new InvalidOperationException", setCurveDuty, StringComparison.Ordinal);
+
+        var restore = source[source.IndexOf("public void RestoreAutomatic()", StringComparison.Ordinal)..];
+        Assert.Contains("_leaseGate.Close()", restore, StringComparison.Ordinal);
+        Assert.Contains("_leaseStore.ClearOwned(owned)", restore, StringComparison.Ordinal);
     }
 
     [Fact]
-    public void ExplicitTakeoverStillPublishesTheLeaseAndOpensTheGate()
+    public void FanWindowUsesTryAcquireOnlyAndNeverUnconditionallyPublishesLease()
     {
-        var source = ReadMainWindow();
-        var takeover = SourceBetween(source, "private void TakeOverCurveLease()", "private void RefreshLease");
-
-        var publish = takeover.IndexOf("_leaseStore.WriteActive", StringComparison.Ordinal);
-        var open = takeover.IndexOf("_curveLeaseGate.SetPass(true)", StringComparison.Ordinal);
-        Assert.True(publish >= 0, "the explicit toggle/profile takeover must publish the lease");
-        Assert.True(open > publish, "the gate opens only after the takeover published the lease");
+        var fanWindow = ReadAppSource("FanWindow.xaml.cs");
+        Assert.DoesNotContain("WriteActive", fanWindow, StringComparison.Ordinal);
+        Assert.Contains("new GuardianLeasedFanTarget(_hardware, _leases, writeGate)", fanWindow, StringComparison.Ordinal);
     }
 
     [Fact]
-    public void PostPassHeartbeatUsesCompareAndSwapRenewalOnly()
+    public void FanWindowSubscribesAndUnsubscribesPowerModeEventsAndPairsShutdownUnregister()
     {
-        var source = ReadMainWindow();
-        var refresh = SourceBetween(source, "private void RefreshLease(bool fixedRpmFault)", "private void EnableCurveFromMenu");
-
-        // The heartbeat no longer checks a lease and then publishes a new record: Guardian could
-        // restore + clear between those two lines. The split is gone, so no unconditional
-        // publication exists anywhere in the heartbeat.
-        Assert.DoesNotContain("WriteActive", refresh, StringComparison.Ordinal);
-        Assert.DoesNotContain("HasValidControlLease", refresh, StringComparison.Ordinal);
-
-        var renew = refresh.IndexOf("_leaseStore.TryRenewOwnedFresh", StringComparison.Ordinal);
-        Assert.True(renew >= 0, "the heartbeat must renew through the atomic compare-and-swap");
-        Assert.True(refresh.IndexOf("GuardianCurveWriteLeasePolicy.ControlLeaseTimeout", renew,
-            StringComparison.Ordinal) > renew, "the heartbeat keeps the shared 8 s policy");
-        // The store reads the clock after it holds the lock; the App must therefore hand it a
-        // delegate, never a timestamp computed before the call.
-        Assert.Contains("static () => DateTimeOffset.UtcNow", refresh, StringComparison.Ordinal);
+        var fanWindow = ReadAppSource("FanWindow.xaml.cs");
+        Assert.Contains("SystemEvents.PowerModeChanged += OnPowerModeChanged;", fanWindow, StringComparison.Ordinal);
+        Assert.Contains("SystemEvents.PowerModeChanged -= OnPowerModeChanged;", fanWindow, StringComparison.Ordinal);
+        Assert.Contains("_stopWait.Unregister(waitDone)", fanWindow, StringComparison.Ordinal);
+        Assert.Contains("waitDone.WaitOne(", fanWindow, StringComparison.Ordinal);
     }
 
     [Fact]
-    public void CalibrationHeartbeatUsesCompareAndSwapRenewalOnly()
+    public void FanWindowExitRestoresAndClearsOwnedLeaseAndCliRestoreIsHighPriority()
     {
-        var source = ReadMainWindow();
-        var calibration = SourceBetween(source, "if (!machine.LastObservationWasFresh)",
-            "if (machine.State != FanCalibrationSamplingState.Completed");
+        var fanWindow = ReadAppSource("FanWindow.xaml.cs");
+        var exit = SourceBetween(fanWindow, "private async Task FinishExitAsync()", "async Task<ToolkitCommandIpcResponse>");
+        Assert.Contains("_session?.Restore()", exit, StringComparison.Ordinal);
+        Assert.Contains("leaving.ProcessStartUtc == GuardianProcessIdentity.CurrentStartUtc", exit, StringComparison.Ordinal);
+        Assert.Contains("_leases.ClearOwned(leaving)", exit, StringComparison.Ordinal);
 
-        // The calibration loop starts with one explicit takeover and then only renews: publishing a
-        // fresh record here would recreate a lease Guardian already recovered during sampling.
-        Assert.DoesNotContain("WriteActive", calibration, StringComparison.Ordinal);
-        var renew = calibration.IndexOf("_leaseStore.TryRenewOwnedFresh", StringComparison.Ordinal);
-        Assert.True(renew >= 0, "the calibration heartbeat must renew atomically, not publish");
-        Assert.Contains("\"fan-calibration\"", calibration[renew..], StringComparison.Ordinal);
-        Assert.Contains("static () => DateTimeOffset.UtcNow", calibration, StringComparison.Ordinal);
-        // A refused renewal must leave the loop on the existing fail path (restore + gate close).
-        Assert.True(calibration.IndexOf("throw new InvalidOperationException", renew,
-            StringComparison.Ordinal) > renew, "a refused calibration renewal must abort the run");
+        var ipc = fanWindow[fanWindow.IndexOf("HandleAppCommandAsync", StringComparison.Ordinal)..];
+        Assert.Contains("RestoreAutomatic(), handback: true", ipc, StringComparison.Ordinal);
     }
 
     [Fact]
-    public void OnlyExplicitTakeoversStillPublishTheLease()
+    public void ShutdownSignalStillDirectlyTriggersRealExitRegardlessOfCloseToTray()
     {
-        // Three authorised takeovers: the curve toggle/profile entry point, an explicit fixed-RPM or
-        // full-speed profile apply, and an explicit manual fan request. Every other lease write is a
-        // compare-and-swap renewal, so an expired or recovered lease cannot be revived.
-        var source = ReadMainWindow();
-        var occurrences = 0;
-        for (var index = source.IndexOf("_leaseStore.WriteActive", StringComparison.Ordinal);
-             index >= 0;
-             index = source.IndexOf("_leaseStore.WriteActive", index + 1, StringComparison.Ordinal))
-            occurrences++;
-        Assert.Equal(3, occurrences);
-        Assert.Contains("\"fan-curve\", DateTimeOffset.UtcNow", source, StringComparison.Ordinal);
-        Assert.Contains("\"profile-\" + profile.FanMode", source, StringComparison.Ordinal);
-        Assert.Contains("\"manual-duty\", DateTimeOffset.UtcNow", source, StringComparison.Ordinal);
-    }
-
-    [Fact]
-    public void ClosingPathClosesTheGateAndClearsOnlyItsOwnRecord()
-    {
-        var source = ReadMainWindow();
-        var closing = SourceBetween(source, "private async void OnClosing(object? sender, CancelEventArgs e)",
-            "private void ResumeAfterFailedExit");
-
-        var gateClose = closing.IndexOf("_curveLeaseGate.Close()", StringComparison.Ordinal);
-        Assert.True(gateClose >= 0, "the exit path must close the curve write gate before hand-back");
-        // Explicit lease check instead of a blind PID clear, and no publication on the way out.
-        Assert.Contains("_leaseStore.Read() is { } leaving", closing, StringComparison.Ordinal);
-        Assert.Contains("leaving.ProcessStartUtc == GuardianProcessIdentity.CurrentStartUtc", closing,
-            StringComparison.Ordinal);
-        Assert.Contains("_leaseStore.ClearOwned(leaving)", closing, StringComparison.Ordinal);
-        Assert.DoesNotContain("WriteActive", closing, StringComparison.Ordinal);
-    }
-
-    [Fact]
-    public void CurveTargetTakesOnlyTheStoreAndTheGate()
-    {
-        // No boolean "checked earlier" delegate: the only pre-write decision is the atomic renewal.
-        var source = ReadMainWindow();
-        Assert.Contains(
-            "new GuardianLeasedFanTarget(_hardware!, _leaseStore, _curveLeaseGate)",
-            source, StringComparison.Ordinal);
-        Assert.DoesNotContain("GuardianLeasedFanTarget(_hardware!, _leaseStore, _curveLeaseGate,",
-            source, StringComparison.Ordinal);
-    }
-
-    [Fact]
-    public void LeaseValidityUsesOneFreshReadAndThePurePolicy()
-    {
-        var source = ReadMainWindow();
-        var validity = SourceBetween(source, "private bool HasValidControlLease()", "private void TakeOverCurveLease");
-
-        var read = validity.IndexOf("_leaseStore.Read()", StringComparison.Ordinal);
-        var policy = validity.IndexOf("GuardianCurveWriteLeasePolicy.CanWrite", StringComparison.Ordinal);
-        Assert.True(read >= 0, "the pass must read the lease from disk");
-        Assert.True(policy > read, "the verdict must come from the pure policy applied to that read");
-        // The timeout stays at the Guardian value; no second, hand-written staleness rule.
-        Assert.Contains("GuardianCurveWriteLeasePolicy.ControlLeaseTimeout", validity, StringComparison.Ordinal);
+        var fanWindow = ReadAppSource("FanWindow.xaml.cs");
+        var stopSignal = SourceBetween(fanWindow, "Local\\MiniProToolkit.Shutdown", "StateChanged +=");
+        Assert.Contains("FinishExitAsync()", stopSignal, StringComparison.Ordinal);
+        Assert.DoesNotContain("HideToTray", stopSignal, StringComparison.Ordinal);
+        Assert.Contains("if (_preferences.CloseToTray && !_quitRequested)", fanWindow, StringComparison.Ordinal);
     }
 
     [Fact]
     public void SharedLeaseTimeoutStaysAtTheGuardianValue()
     {
-        // The 8 s threshold is what Guardian recovery already uses; the fix must not change it.
         Assert.Equal(TimeSpan.FromSeconds(8), GuardianCurveWriteLeasePolicy.ControlLeaseTimeout);
     }
-
-    private static string ReadMainWindow() => ReadAppSource("MainWindow.xaml.cs");
 
     private static string SourceBetween(string source, string startMarker, string endMarker)
     {
@@ -252,7 +170,6 @@ public sealed class GuardianCurveLeaseWiringTests
 
     private static string ReadAppSource(string fileName)
     {
-        // Start at the test output directory; works in any checkout without a user-specific path.
         for (var directory = new DirectoryInfo(AppContext.BaseDirectory); directory is not null; directory = directory.Parent)
         {
             var project = Path.Combine(directory.FullName, "tests", "MiniProToolkit.Core.Tests", "MiniProToolkit.Core.Tests.csproj");

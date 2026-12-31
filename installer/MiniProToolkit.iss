@@ -1,5 +1,5 @@
-#ifndef AppVersion
-  #define AppVersion "0.1.0"
+﻿#ifndef AppVersion
+  #define AppVersion "0.3.0"
 #endif
 #ifndef PayloadRoot
   #define PayloadRoot AddBackslash(SourcePath) + "..\dist\MiniProToolkit-x64-v" + AppVersion
@@ -8,12 +8,13 @@
   #define InstallerOutput AddBackslash(SourcePath) + "..\dist\installer"
 #endif
 
-#define ProductName "MiniProToolkit"
+#define ProductName "MINI PRO 控制中心"
 #define StagingDir "{tmp}\MiniProToolkitPayload"
 
 [Setup]
 AppId={{8B07DA31-E0A5-4B64-A8DD-3C0B2A1DCD74}}
 AppName={#ProductName}
+AppVerName={#ProductName} {#AppVersion}
 AppVersion={#AppVersion}
 ; Stamp the shell version resource from the same single version source as AppVersion and the
 ; payload, so Explorer's File version / Product version are 0.1.0 (not the 0.0.0.0 default of
@@ -21,6 +22,7 @@ AppVersion={#AppVersion}
 VersionInfoVersion={#AppVersion}
 VersionInfoTextVersion={#AppVersion}
 AppPublisher=MiniProToolkit
+LicenseFile=..\LICENSE
 DefaultDirName={autopf}\MiniProToolkit
 DefaultGroupName=MiniProToolkit
 UsedUserAreasWarning=no
@@ -29,6 +31,7 @@ PrivilegesRequired=admin
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 UninstallDisplayIcon={app}\App\MiniProToolkit.exe
+SetupIconFile=..\src\MiniProToolkit.App\Assets\FanControl.ico
 OutputDir={#InstallerOutput}
 OutputBaseFilename=MiniProToolkit-Setup-x64-v{#AppVersion}
 Compression=lzma2/ultra64
@@ -46,8 +49,8 @@ Name: "desktopicon"; Description: "创建桌面快捷方式"; GroupDescription: 
 Source: "{#PayloadRoot}\*"; DestDir: "{#StagingDir}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]
-Name: "{commonprograms}\MiniProToolkit"; Filename: "{app}\App\MiniProToolkit.exe"; WorkingDir: "{app}\App"
-Name: "{autodesktop}\MiniProToolkit"; Filename: "{app}\App\MiniProToolkit.exe"; WorkingDir: "{app}\App"; Tasks: desktopicon
+Name: "{commonprograms}\{#ProductName}"; Filename: "{app}\App\MiniProToolkit.exe"; WorkingDir: "{app}\App"
+Name: "{autodesktop}\{#ProductName}"; Filename: "{app}\App\MiniProToolkit.exe"; WorkingDir: "{app}\App"; Tasks: desktopicon
 
 [UninstallDelete]
 Type: filesandordirs; Name: "{app}\App"

@@ -87,7 +87,7 @@ try {
     if ($null -ne $requiredBlock) {
         $requiredRelative = @([regex]::Matches(($requiredBlock -join "`n"), "Join-Path \`$PackageRoot '(?<rel>[^']+)'") |
             ForEach-Object { $_.Groups['rel'].Value })
-        Assert-Check ($requiredRelative -contains 'docs\performance-review.md') 'package-common: Assert-PackagePayload requires docs\performance-review.md'
+        Assert-Check ($requiredRelative -contains 'docs\fan-control-hardening.md') 'package-common: Assert-PackagePayload requires docs\fan-control-hardening.md'
         Assert-Check ($requiredRelative -contains 'scripts\validate-package.ps1') 'package-common: Assert-PackagePayload requires scripts\validate-package.ps1'
         Assert-Check (($requiredRelative -notcontains 'docs\gap-list.md') -and ($requiredRelative -notcontains 'docs\console-product-plan.md') -and ($requiredRelative -notcontains 'docs\LICENSE-DECISION-REQUIRED.md')) 'package-common: internal docs stay out of the required payload list'
     }
@@ -257,7 +257,7 @@ try {
     $payloadError = ''
     try { Assert-PackagePayload -PackageRoot $fakePackage } catch { $payloadError = $_.Exception.Message }
     Assert-Check ($payloadError -eq '') "payload: a payload with every required file passes the gate [message: $payloadError]"
-    foreach ($removed in @('docs\performance-review.md', 'scripts\validate-package.ps1')) {
+    foreach ($removed in @('docs\fan-control-hardening.md', 'scripts\validate-package.ps1')) {
         $target = Join-Path $fakePackage $removed
         $backup = $target + '.bak'
         Move-Item -LiteralPath $target -Destination $backup

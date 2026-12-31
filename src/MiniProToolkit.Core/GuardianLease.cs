@@ -277,6 +277,20 @@ public sealed class GuardianLeaseStore
         WriteRecord(new GuardianLease(processId, controlMode, now, processStartUtc));
     }
 
+    /// <summary>Start a new session only after the previous owner or Guardian released its lease.</summary>
+    public bool TryAcquireCurve(int processId, DateTimeOffset processStartUtc)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(processId);
+        var directory = System.IO.Path.GetDirectoryName(Path)
+            ?? throw new InvalidOperationException("Guardian lease path has no directory.");
+        Directory.CreateDirectory(directory);
+        using var guard = TryAcquireLock();
+        if (guard is null || ReadResult().Status != GuardianLeaseReadStatus.Missing)
+            return false;
+        WriteRecord(new GuardianLease(processId, "fan-curve", DateTimeOffset.UtcNow, processStartUtc));
+        return true;
+    }
+
     /// <summary>
     /// Atomically renews the lease only when the record on disk still belongs to this process
     /// instance (same PID and process start) and its heartbeat is fresh. The read, the verdict and

@@ -150,35 +150,6 @@ public sealed class FanCurveConfigurationTests
     }
 
     [Fact]
-    public void GradedTiersAndRpmLimitRoundTripThroughProfiles()
-    {
-        var directory = System.IO.Path.Combine(
-            System.IO.Path.GetTempPath(), "MiniProToolkitTests", Guid.NewGuid().ToString());
-        var path = System.IO.Path.Combine(directory, "profiles.json");
-        Directory.CreateDirectory(directory);
-        var store = new FanProfileStore(path);
-        var curve = new FanCurveSettings(
-            [new(45, 40), new(70, 65), new(90, 100)],
-            RpmRateLimit: new FanRpmRateLimit(500, 900, 1.5),
-            WarningTier: new FanTemperatureTier(70, 70),
-            PreEmergencyTier: new FanTemperatureTier(85, 100));
-        try
-        {
-            store.Save([new("分级", PowerMode.Balance, curve)]);
-            var profile = Assert.Single(store.Load());
-
-            Assert.Equal(curve.RpmRateLimit, profile.FanCurve.RpmRateLimit);
-            Assert.Equal(curve.WarningTier, profile.FanCurve.WarningTier);
-            Assert.Equal(curve.PreEmergencyTier, profile.FanCurve.PreEmergencyTier);
-        }
-        finally
-        {
-            if (File.Exists(path)) File.Delete(path);
-            if (Directory.Exists(directory)) Directory.Delete(directory, true);
-        }
-    }
-
-    [Fact]
     public void InvalidOptionalCurveFieldsAreRejectedOnLoad()    {
         // RPM/s rise limit far below the validation range.
         AssertFallsBackToDefaultWithWarning("""
@@ -226,42 +197,6 @@ public sealed class FanCurveConfigurationTests
             Assert.Null(warning);
             Assert.Equal(2, actual.Points.Count);
             Assert.Null(actual.RpmRateLimit);
-        }
-        finally
-        {
-            if (File.Exists(path)) File.Delete(path);
-            if (Directory.Exists(directory)) Directory.Delete(directory, true);
-        }
-    }
-
-    [Fact]
-    public void LegacyProfilesJsonWithoutOptionalCurveFieldsLoads()
-    {
-        var directory = System.IO.Path.Combine(
-            System.IO.Path.GetTempPath(), "MiniProToolkitTests", Guid.NewGuid().ToString());
-        var path = System.IO.Path.Combine(directory, "profiles.json");
-        Directory.CreateDirectory(directory);
-        try
-        {
-            File.WriteAllText(path, """
-                { "version": 2, "profiles": [ {
-                    "name": "旧方案", "powerMode": 0,
-                    "points": [ { "temperatureC": 45, "dutyPercent": 40, "rampDownTemperatureC": 43 },
-                                { "temperatureC": 90, "dutyPercent": 100, "rampDownTemperatureC": 88 } ],
-                    "minimumDutyPercent": 40, "maximumDutyPercent": 100, "emergencyDutyPercent": 100,
-                    "hysteresisC": 2, "maximumDutyChangePerTick": 10, "emergencyTemperatureC": 90,
-                    "maximumDutyIncreasePerTick": null, "maximumDutyDecreasePerTick": null,
-                    "fanMode": 0, "fixedRpm": 2500
-                } ] }
-                """);
-
-            var profile = Assert.Single(new FanProfileStore(path).Load());
-
-            Assert.Null(profile.FanCurve.RpmRateLimit);
-            Assert.Null(profile.FanCurve.WarningTier);
-            Assert.Null(profile.FanCurve.PreEmergencyTier);
-            Assert.Equal(40, profile.FanCurve.MinimumDutyPercent);
-            Assert.Equal(90, profile.FanCurve.EmergencyTemperatureC);
         }
         finally
         {

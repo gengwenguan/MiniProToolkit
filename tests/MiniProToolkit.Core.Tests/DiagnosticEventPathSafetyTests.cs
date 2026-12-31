@@ -128,7 +128,7 @@ public sealed class DiagnosticEventPathSafetyTests
         Directory.CreateDirectory(target);
         try
         {
-            if (!TryCreateJunction(link, target))
+            if (!TryCreateDirectoryLink(link, target))
             {
                 _output.WriteLine("skipped: this host refused to create a directory junction (no elevation attempted).");
                 return;
@@ -166,7 +166,7 @@ public sealed class DiagnosticEventPathSafetyTests
             // Rotating this oversized live file is unavoidable, so the linked archive would be the
             // first rename destination if the guard were missing.
             File.WriteAllText(path + ".2", "archive-two" + Environment.NewLine);
-            if (!TryCreateJunction(path + ".1", target))
+            if (!TryCreateDirectoryLink(path + ".1", target))
             {
                 _output.WriteLine("skipped: this host refused to create a directory junction (no elevation attempted).");
                 return;
@@ -203,7 +203,7 @@ public sealed class DiagnosticEventPathSafetyTests
         {
             // Same reparse-point check as a file symlink, but creatable with normal user rights
             // (the symlink variant of this case is covered by the test below where the host allows it).
-            if (!TryCreateJunction(path, target))
+            if (!TryCreateDirectoryLink(path, target))
             {
                 _output.WriteLine("skipped: this host refused to create a directory junction (no elevation attempted).");
                 return;
@@ -248,8 +248,13 @@ public sealed class DiagnosticEventPathSafetyTests
         finally { DeleteDirectory(root); }
     }
 
-    private static bool TryCreateJunction(string linkPath, string targetPath)
+    private static bool TryCreateDirectoryLink(string linkPath, string targetPath)
     {
+        if (!OperatingSystem.IsWindows())
+        {
+            Directory.CreateSymbolicLink(linkPath, targetPath);
+            return true;
+        }
         var startInfo = new ProcessStartInfo("cmd.exe", $"/c mklink /J \"{linkPath}\" \"{targetPath}\"")
         {
             UseShellExecute = false,

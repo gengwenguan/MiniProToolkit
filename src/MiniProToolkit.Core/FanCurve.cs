@@ -169,6 +169,8 @@ public sealed record FanCurveSettings(
     FanCurveRpmFeedbackSettings? RpmFeedback = null,
     bool LatchCurveEmergency = false)
 {
+    public bool UseTemperatureSteps { get; init; }
+
     // Conservative shipped template used for the built-in profiles, the curve editor reset and
     // the store fallback when no valid file exists. The graded tiers only ever add cooling on top
     // of the curve and stay strictly below the fixed 90 C / 100 % emergency protection, so this
@@ -228,6 +230,8 @@ public sealed record FanCurveSettings(
             if (temperatureC > upper.TemperatureC)
                 continue;
             var lower = Points[index - 1];
+            if (UseTemperatureSteps)
+                return temperatureC >= upper.TemperatureC ? upper.DutyPercent : lower.DutyPercent;
             var span = upper.TemperatureC - lower.TemperatureC;
             if (span <= 0)
                 return upper.DutyPercent;
@@ -345,6 +349,7 @@ public sealed class FanCurveEngine
     private int? _lastDuty;
     private int? _targetDuty;
     private double? _lastTemperature;
+    private int _stepIndex;
     private FanTemperatureLevel _activeLevel;
     private bool _emergencyLatched;
     private int? _rpmWindowAnchorRpm;
@@ -405,6 +410,7 @@ public sealed class FanCurveEngine
         _lastDuty = null;
         _targetDuty = null;
         _lastTemperature = null;
+        _stepIndex = 0;
         _activeLevel = FanTemperatureLevel.Normal;
         if (clearEmergencyLatch)
             _emergencyLatched = false;
@@ -435,11 +441,24 @@ public sealed class FanCurveEngine
         var fullSpeed = emergency || EmergencyLatched;
         var level = fullSpeed ? FanTemperatureLevel.Emergency : ResolveLevel(temperature);
 
+        // Track the crossed band even during an emergency, so cooling through its release
+        // boundary uses the same hysteresis as an ordinary descending sample.
+        if (_settings.UseTemperatureSteps)
+        {
+            var points = _settings.Points;
+            while (_stepIndex + 1 < points.Count && temperature >= points[_stepIndex + 1].TemperatureC)
+                _stepIndex++;
+            while (_stepIndex > 0 && temperature < Threshold(points[_stepIndex], rising: false))
+                _stepIndex--;
+            _targetDuty = ApplyTierFloor(points[_stepIndex].DutyPercent, level);
+            _targetRpm = points[_stepIndex].TargetRpm;
+        }
         if (fullSpeed)
         {
             _targetDuty = _settings.EmergencyDutyPercent;
         }
-        else if (_targetDuty is null || level != _activeLevel || ShouldRecalculateTarget(temperature))
+        else if (!_settings.UseTemperatureSteps &&
+                 (_targetDuty is null || level != _activeLevel || ShouldRecalculateTarget(temperature)))
         {
             var rising = _lastTemperature is null || temperature >= _lastTemperature.Value;
             _targetDuty = ApplyTierFloor(Interpolate(temperature, rising), level);
@@ -458,7 +477,9 @@ public sealed class FanCurveEngine
         FanCurveRpmTrackingDecision? tracking = null;
         if (_rpmTracking is { } tracker && !fullSpeed)
         {
-            tracking = tracker.Evaluate(_targetRpm!.Value, snapshot.Fan1Rpm, _temperatureFloor!.CurrentDuty!.Value);
+            var feedForwardDuty = Math.Clamp(_calibration.DutyForRpm(_targetRpm!.Value), 40, 100);
+            var rampLimited = _lastDuty is { } previousDuty && previousDuty < feedForwardDuty;
+            tracking = tracker.Evaluate(_targetRpm!.Value, snapshot.Fan1Rpm, _temperatureFloor!.CurrentDuty!.Value, rampLimited);
             if (tracking.IsFault)
             {
                 Reset();

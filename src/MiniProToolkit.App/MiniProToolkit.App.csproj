@@ -9,7 +9,10 @@
     <Nullable>enable</Nullable>
     <RootNamespace>MiniProToolkit.App</RootNamespace>
     <AssemblyName>MiniProToolkit</AssemblyName>
+    <AssemblyTitle>MINI PRO 控制中心</AssemblyTitle>
+    <Product>MINI PRO 控制中心</Product>
     <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>Assets/FanControl.ico</ApplicationIcon>
     <!--
       WFO0003 ("Unsupported high DPI configuration") comes from the Windows Forms bootstrap
       analyzer, which wants DPI awareness declared via ApplicationHighDpiMode /
@@ -27,10 +30,9 @@
     <PublishSingleFile>false</PublishSingleFile>
   </PropertyGroup>
   <ItemGroup>
+    <Resource Include="Assets/FanControl.ico;Assets/FanControl.png;Assets/Rotor.png" />
     <ProjectReference Include="..\MiniProToolkit.Core\MiniProToolkit.Core.csproj" />
     <ProjectReference Include="..\MiniProToolkit.Hardware\MiniProToolkit.Hardware.csproj" />
     <PackageReference Include="System.ServiceProcess.ServiceController" Version="9.0.10" />
-    <!-- Direct WMI use for read-only process command lines in the automation sampler. -->
-    <PackageReference Include="System.Management" Version="10.0.10" />
   </ItemGroup>
 </Project>

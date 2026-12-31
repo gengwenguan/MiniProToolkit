@@ -54,7 +54,7 @@ public sealed class FanCurveRpmTrackingController
         _fault = null;
     }
 
-    public FanCurveRpmTrackingDecision Evaluate(int targetRpm, int? actualRpm, int safetyFloorDuty)
+    public FanCurveRpmTrackingDecision Evaluate(int targetRpm, int? actualRpm, int safetyFloorDuty, bool rampLimited = false)
     {
         if (targetRpm < _calibration.RpmForDuty(40) || targetRpm > _calibration.RpmForDuty(100))
             throw new ArgumentOutOfRangeException(nameof(targetRpm), "Explicit target is outside calibration reach.");
@@ -84,7 +84,22 @@ public sealed class FanCurveRpmTrackingController
         }
         _badSamples = 0;
         var error = targetRpm - rpm;
-        if (error > DeadbandRpm && rpm < targetRpm * 0.5)
+        if (rampLimited)
+        {
+            _unreachableSamples = 0;
+            if (rpm <= 100)
+            {
+                if (++_stallSamples >= FaultSampleCount)
+                    return Fault(FanCurveRpmTrackingState.StallFault, "斜率提升期间风扇持续停转");
+            }
+            else
+            {
+                _stallSamples = 0;
+            }
+            if (error > DeadbandRpm)
+                return Verdict(FanCurveRpmTrackingState.Correcting, "正在按斜率提升至目标转速");
+        }
+        else if (error > DeadbandRpm && rpm < targetRpm * 0.5)
         {
             if (++_stallSamples >= FaultSampleCount)
                 return Fault(FanCurveRpmTrackingState.StallFault, "实际 RPM 连续低于目标失速阈值");

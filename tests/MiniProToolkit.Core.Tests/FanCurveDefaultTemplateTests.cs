@@ -185,22 +185,6 @@ public sealed class FanCurveDefaultTemplateTests
             (FanCurveSettings.Default with { WarningTier = new FanTemperatureTier(0, 80) }).Validate());
     }
 
-    [Fact]
-    public void BuiltInProfilesUseTheShippedTemplate()
-    {
-        var profiles = FanProfile.Defaults;
-
-        Assert.NotEmpty(profiles);
-        foreach (var profile in profiles)
-        {
-            profile.Validate();
-            Assert.Equal(FanCurveSettings.Default.WarningTier, profile.FanCurve.WarningTier);
-            Assert.Equal(FanCurveSettings.Default.PreEmergencyTier, profile.FanCurve.PreEmergencyTier);
-            Assert.Null(profile.FanCurve.RpmRateLimit);
-            Assert.Equal(90, profile.FanCurve.EmergencyTemperatureC);
-        }
-    }
-
     private static HardwareSnapshot Snapshot(double temperature) => new(
         DateTimeOffset.UtcNow,
         temperature,

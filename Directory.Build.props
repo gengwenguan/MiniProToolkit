@@ -1,9 +1,9 @@
 <Project>
   <PropertyGroup>
-    <Version>0.1.0</Version>
-    <AssemblyVersion>0.1.0.0</AssemblyVersion>
-    <FileVersion>0.1.0.0</FileVersion>
-    <InformationalVersion>0.1.0</InformationalVersion>
+    <Version>0.3.0</Version>
+    <AssemblyVersion>0.3.0.0</AssemblyVersion>
+    <FileVersion>0.3.0.0</FileVersion>
+    <InformationalVersion>0.3.0</InformationalVersion>
     <!-- Build determinism: identical inputs produce byte-identical metadata, independent of
          the build time and of the checkout location. -->
     <Deterministic>true</Deterministic>
@@ -24,5 +24,7 @@
          "/_/MiniProToolkit/src/..." and stays a stable, debuggable path for stack traces
          and symbol servers. -->
     <PathMap>$(MSBuildThisFileDirectory)=/_/MiniProToolkit/</PathMap>
+    <!-- Allow building net9.0-windows projects (App/Hardware/Guardian) on Linux/WSL and macOS. -->
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
   </PropertyGroup>
 </Project>

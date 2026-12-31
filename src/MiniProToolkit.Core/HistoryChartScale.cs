@@ -23,12 +23,12 @@ public static class HistoryChartScale
     {
         double? value = series switch
         {
-            HistoryChartSeries.CpuTemperature => record.EffectiveDisplayCpuTemperatureC,
+            HistoryChartSeries.CpuTemperature => record.CpuTemperatureC,
             HistoryChartSeries.ActualRpm => record.Fan1Rpm,
             HistoryChartSeries.TargetRpm => record.CurveTargetRpm ?? record.TargetRpm,
             HistoryChartSeries.Duty => record.TargetDuty,
             HistoryChartSeries.CpuUsage => record.CpuUsagePercent,
-            HistoryChartSeries.CpuPower => record.EffectiveDisplayCpuPackagePowerWatts,
+            HistoryChartSeries.CpuPower => record.CpuPackagePowerWatts,
             _ => null
         };
         if (value is not { } number || !double.IsFinite(number)) return null;

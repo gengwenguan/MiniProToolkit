@@ -13,7 +13,7 @@ internal static class GuardianAvailability
             using var service = new ServiceController(ServiceName);
             return service.Status == ServiceControllerStatus.Running;
         }
-        catch (InvalidOperationException)
+        catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception)
         {
             return false;
         }

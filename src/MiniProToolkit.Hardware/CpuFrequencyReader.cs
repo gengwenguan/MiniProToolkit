@@ -32,6 +32,8 @@ public sealed class CpuFrequencyReader : IDisposable
     /// previous reading is returned instead of asking the counter too early.
     /// </summary>
     private static readonly TimeSpan MinimumCounterInterval = TimeSpan.FromMilliseconds(500);
+    private static readonly TimeSpan CreateFailureBackoff = TimeSpan.FromSeconds(60);
+    private static readonly TimeSpan ReadFailureBackoff = TimeSpan.FromSeconds(15);
 
     private static readonly (string Category, string Counter, CpuFrequencySource Source)[] Candidates =
     [
@@ -51,7 +53,7 @@ public sealed class CpuFrequencyReader : IDisposable
     private CpuFrequencySource _source = CpuFrequencySource.Unavailable;
     private CpuFrequencyReading _lastReading = CpuFrequencyReading.Unavailable(NotStartedStatus);
     private TimeSpan? _lastCounterRead;
-    private bool _counterUnavailable;
+    private TimeSpan? _counterRetryAfter;
     private bool _baseClockResolved;
     private bool _disposed;
 
@@ -87,7 +89,7 @@ public sealed class CpuFrequencyReader : IDisposable
             lock (_sync)
             {
                 DropCounter();
-                _counterUnavailable = true;
+                _counterRetryAfter = Stopwatch.GetElapsedTime(0, Stopwatch.GetTimestamp()) + ReadFailureBackoff;
                 return _lastReading = CpuFrequencyReading.Unavailable(
                     Sanitize($"CPU 频率读取失败：{ex.GetBaseException().Message}"), _source);
             }
@@ -113,17 +115,18 @@ public sealed class CpuFrequencyReader : IDisposable
 
         EnsureBaseClock();
 
-        if (_counterUnavailable)
+        var now = Stopwatch.GetElapsedTime(0, Stopwatch.GetTimestamp());
+        if (_counterRetryAfter is { } retryAfter && now < retryAfter)
             return _lastReading;
 
         if (_counter is null && !TryCreateCounter(out var createStatus))
         {
-            _counterUnavailable = true;
+            _counterRetryAfter = now + CreateFailureBackoff;
             return _lastReading = CpuFrequencyReading.Unavailable(
                 Sanitize($"{CounterUnavailableStatus}（{createStatus}）"), _source);
         }
 
-        var now = Stopwatch.GetElapsedTime(0, Stopwatch.GetTimestamp());
+        _counterRetryAfter = null;
         if (_lastCounterRead is { } last && now - last < MinimumCounterInterval)
             return _lastReading;
         _lastCounterRead = now;
@@ -137,7 +140,7 @@ public sealed class CpuFrequencyReader : IDisposable
             Win32Exception or PlatformNotSupportedException)
         {
             DropCounter();
-            _counterUnavailable = true;
+            _counterRetryAfter = now + ReadFailureBackoff;
             return _lastReading = CpuFrequencyReading.Unavailable(
                 Sanitize($"{CounterUnavailableStatus}（{ex.GetBaseException().Message}）"), _source);
         }

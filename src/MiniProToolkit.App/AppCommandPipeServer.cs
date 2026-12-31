@@ -6,7 +6,7 @@ using MiniProToolkit.Core;
 namespace MiniProToolkit.App;
 
 /// <summary>
-/// The only place a relayed command may be executed. Implemented by <see cref="MainWindow"/> so that every command
+/// The only place a relayed command may be executed. Implemented by <see cref="FanWindow"/> so that every command
 /// still goes through the existing gate, Guardian lease and safety checks; the pipe server itself never touches
 /// hardware, never reads a profile and never decides whether a write is allowed.
 /// </summary>

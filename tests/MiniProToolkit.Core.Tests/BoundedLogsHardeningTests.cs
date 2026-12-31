@@ -156,31 +156,6 @@ public sealed class BoundedLogsHardeningTests
         Assert.DoesNotContain("guardian.log", source, StringComparison.Ordinal);
     }
 
-    [Fact]
-    public void HistoryWindowReadsRotatedArchivesOldestFirstWithBoundedTailsAndSaysSo()
-    {
-        var source = File.ReadAllText(FindSource("MiniProToolkit.App", "HistoryWindow.xaml.cs"));
-        var projection = "Enumerable.Range(1, LogRetainedArchives).Reverse()";
-        var appendLive = ".Append(path)";
-        var projectionIndex = source.IndexOf(projection, StringComparison.Ordinal);
-        var liveIndex = source.IndexOf(appendLive, projectionIndex, StringComparison.Ordinal);
-        Assert.True(projectionIndex >= 0, "archive projection missing");
-        Assert.True(liveIndex > projectionIndex, "live file must be read after the archives (oldest first)");
-
-        Assert.Contains("BoundedTextLog.DefaultRetainedFiles", source, StringComparison.Ordinal);
-        Assert.Contains("TelemetryHistory.DefaultLogTailBytes", source, StringComparison.Ordinal);
-        Assert.Contains("TelemetryHistory.DefaultLogTailEntries", source, StringComparison.Ordinal);
-        Assert.Contains("File.Exists(file)", source, StringComparison.Ordinal);
-        Assert.Contains("TelemetryHistory.ReadLog(file, log.Source", source, StringComparison.Ordinal);
-        // ReadLog's own truncation warning is forwarded to the StatusText warning list.
-        Assert.Contains("message => warnings.Add(", source, StringComparison.Ordinal);
-        Assert.Contains("已轮转的日志归档按保留数量有限，最早内容可能已淘汰", source, StringComparison.Ordinal);
-        Assert.Contains("日志读取总预算", source, StringComparison.Ordinal);
-        // Both sources are still read, including the ProgramData guardian log the service rotates.
-        Assert.Contains("guardian.log", source, StringComparison.Ordinal);
-        Assert.Contains("AppLog.Path", source, StringComparison.Ordinal);
-    }
-
     private static string NewDirectory(string label)
     {
         var directory = Path.Combine(Path.GetTempPath(), "MiniProToolkitBoundedLogs", label,

@@ -104,9 +104,8 @@ public static class ToolkitCommandLineParser
     public static string Usage =>
         "用法：" + Environment.NewLine +
         "  MiniProToolkit.exe status" + Environment.NewLine +
-        "  MiniProToolkit.exe apply-profile --name <方案名> --confirm" + Environment.NewLine +
         "  MiniProToolkit.exe set-mode --mode balance|performance|silence --confirm" + Environment.NewLine +
-        "  MiniProToolkit.exe restore-automatic --confirm" + Environment.NewLine +
+        "  MiniProToolkit.exe restore-automatic --confirm（交回主机，并将本模式下次切入设为主机自动）" + Environment.NewLine +
         "主机开关：--demo（演示数据）、--startup（登录启动后隐藏窗口）、--quiet（只写 stdout 与日志，不弹窗）。" + Environment.NewLine +
         "可选 --request-id=<32 位十六进制>：同一次写动作的超时重试请复用同一个 id，主实例不会重复执行；该值不会回显。" + Environment.NewLine +
         "有命令时不打开第二个窗口：命令会转发给已在运行的主实例，由它经过 Guardian 租约与既有安全门执行。" + Environment.NewLine +

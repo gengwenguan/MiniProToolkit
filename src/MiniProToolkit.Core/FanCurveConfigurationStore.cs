@@ -37,7 +37,9 @@ public sealed class FanCurveConfigurationStore
         }
     }
 
-    public FanCurveSettings Load()
+    public FanCurveSettings Load() => Load(out _);
+
+    internal FanCurveSettings Load(out bool applyOnModeSelection)
     {
         var document = JsonSerializer.Deserialize<ConfigurationDocument>(File.ReadAllText(Path), JsonOptions);
         if (document is null || document.Version is < 1 or > CurrentVersion)
@@ -46,20 +48,30 @@ public sealed class FanCurveConfigurationStore
             throw new InvalidDataException("曲线节点缺失。");
         var settings = document.ToSettings();
         settings.Validate();
+        applyOnModeSelection = document.ApplyOnModeSelection == true;
         return settings;
     }
 
-    public void Save(FanCurveSettings settings)
+    public void Save(FanCurveSettings settings) => Save(settings, null);
+
+    internal void Save(FanCurveSettings settings, bool? applyOnModeSelection)
     {
         ArgumentNullException.ThrowIfNull(settings);
         settings.Validate();
         var directory = System.IO.Path.GetDirectoryName(Path)
             ?? throw new InvalidOperationException("Fan curve configuration path has no directory.");
         Directory.CreateDirectory(directory);
-        var temporary = Path + $".{Environment.ProcessId}.tmp";
-        File.WriteAllText(temporary, JsonSerializer.Serialize(
-            ConfigurationDocument.FromSettings(settings), JsonOptions));
-        File.Move(temporary, Path, true);
+        var temporary = Path + $".{Guid.NewGuid():N}.tmp";
+        try
+        {
+            var document = ConfigurationDocument.FromSettings(settings) with { ApplyOnModeSelection = applyOnModeSelection };
+            File.WriteAllText(temporary, JsonSerializer.Serialize(document, JsonOptions));
+            File.Move(temporary, Path, true);
+        }
+        finally
+        {
+            if (File.Exists(temporary)) File.Delete(temporary);
+        }
     }
 
     // Version stays 2: every graded-tier, RPM/s and RPM-feedback field below is optional, so
@@ -80,7 +92,10 @@ public sealed class FanCurveConfigurationStore
         FanTemperatureTier? WarningTier = null,
         FanTemperatureTier? PreEmergencyTier = null,
         FanCurveRpmFeedbackSettings? RpmFeedback = null,
-        bool? LatchCurveEmergency = null)
+        bool? LatchCurveEmergency = null,
+        bool UseTemperatureSteps = false,
+        [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+        bool? ApplyOnModeSelection = null)
     {
         public FanCurveSettings ToSettings() => new(
             Points.AsReadOnly(),
@@ -96,7 +111,7 @@ public sealed class FanCurveConfigurationStore
             WarningTier,
             PreEmergencyTier,
             RpmFeedback,
-            LatchCurveEmergency ?? false);
+            LatchCurveEmergency ?? false) { UseTemperatureSteps = UseTemperatureSteps };
 
         public static ConfigurationDocument FromSettings(FanCurveSettings settings) => new(
             CurrentVersion,
@@ -113,6 +128,7 @@ public sealed class FanCurveConfigurationStore
             settings.WarningTier,
             settings.PreEmergencyTier,
             settings.RpmFeedback,
-            settings.LatchCurveEmergency);
+            settings.LatchCurveEmergency,
+            settings.UseTemperatureSteps);
     }
 }

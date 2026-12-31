@@ -8,6 +8,12 @@ obj/
 # Local build output
 artifacts/
 dist/
+*.exe
+*.dll
+*.pdb
+*.nupkg
+*.zip
+*.sha256
 
 # Runtime data
 logs/

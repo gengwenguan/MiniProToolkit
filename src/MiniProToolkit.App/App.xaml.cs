@@ -76,7 +76,7 @@ public partial class App : System.Windows.Application
 
         // First instance: keep the lock for the process lifetime and continue with the normal windowed startup.
         _instanceLock = instanceLock;
-        var window = new MainWindow(outcome.Demo);
+        var window = new FanWindow(outcome.Demo);
         MainWindow = window;
         StartCommandPipeServer(window);
         window.Show();
@@ -98,7 +98,7 @@ public partial class App : System.Windows.Application
     /// command, and the server only marshals to the window; a failure (for example the name being taken by another
     /// instance) is logged and the app keeps running without the CLI channel.
     /// </summary>
-    private static void StartCommandPipeServer(MainWindow window)
+    private static void StartCommandPipeServer(FanWindow window)
     {
         try
         {
@@ -130,7 +130,7 @@ public partial class App : System.Windows.Application
         {
             System.Windows.MessageBox.Show(
                 outcome.Details ?? ToolkitCommandLineParser.Usage,
-                outcome.IsError ? "MiniProToolkit 命令行未被接受" : "MiniProToolkit 命令行",
+                outcome.IsError ? "MINI PRO 控制中心 · 命令行未被接受" : "MINI PRO 控制中心 · 命令行",
                 System.Windows.MessageBoxButton.OK,
                 outcome.IsError ? System.Windows.MessageBoxImage.Warning : System.Windows.MessageBoxImage.Information);
         }
@@ -154,9 +154,9 @@ public partial class App : System.Windows.Application
         else
         {
             System.Windows.MessageBox.Show(
-                "无法确认 MiniProToolkit 是否已有实例在运行。为避免两个进程同时控制风扇与 EC，本次启动已停止，未打开任何窗口。" +
+                "无法确认控制中心是否已经运行。请先从任务栏或托盘检查现有窗口。" +
                 Environment.NewLine + Environment.NewLine + $"（实例锁错误码 {code}，详见日志）",
-                "MiniProToolkit 未启动",
+                "MINI PRO 控制中心 · 启动失败",
                 System.Windows.MessageBoxButton.OK,
                 System.Windows.MessageBoxImage.Warning);
         }
@@ -187,8 +187,8 @@ public partial class App : System.Windows.Application
         if (!outcome.Quiet && !outcome.Startup)
         {
             System.Windows.MessageBox.Show(
-                "MiniProToolkit 已经在运行，但没能把它的窗口切到前台。请从任务栏或系统托盘打开正在运行的窗口。",
-                "MiniProToolkit 已在运行",
+                "控制中心已经在运行。请从任务栏或系统托盘打开窗口。",
+                "MINI PRO 控制中心 · 已在运行",
                 System.Windows.MessageBoxButton.OK,
                 System.Windows.MessageBoxImage.Information);
         }

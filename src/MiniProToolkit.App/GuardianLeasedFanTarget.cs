@@ -3,7 +3,7 @@ using MiniProToolkit.Hardware;
 
 namespace MiniProToolkit.App;
 
-internal sealed class GuardianLeasedFanTarget : IFanControlTarget
+internal sealed class GuardianLeasedFanTarget : IFanControlTarget, IFanLowDutyTarget
 {
     private readonly PowerSwitchHardware _hardware;
     private readonly GuardianLeaseStore _leaseStore;
@@ -29,7 +29,14 @@ internal sealed class GuardianLeasedFanTarget : IFanControlTarget
             throw new InvalidOperationException("控制租约无效或已过期，曲线写入已被拒绝。");
     }
 
-    private void WriteDuty(int dutyPercent)
+    public void SetLowDuty(int duty, HardwareSnapshot sample)
+    {
+        ArgumentNullException.ThrowIfNull(sample);
+        if (!_leaseGate.TryWrite(() => WriteDuty(duty, sample)))
+            throw new InvalidOperationException("控制租约无效，低速写入已被拒绝。");
+    }
+
+    private void WriteDuty(int dutyPercent, HardwareSnapshot? lowSpeedSample = null)
     {
         // The pass-start verdict is not enough: this pass may have spent seconds in an LHM/WMI
         // rebuild, so the lease it accepted can be stale or already recovered by Guardian. The
@@ -45,7 +52,8 @@ internal sealed class GuardianLeasedFanTarget : IFanControlTarget
         if (!_leaseStore.TryRenewOwnedFresh(Environment.ProcessId, GuardianProcessIdentity.CurrentStartUtc,
                 "fan-curve", static () => DateTimeOffset.UtcNow, GuardianCurveWriteLeasePolicy.ControlLeaseTimeout))
             throw new InvalidOperationException("控制租约在写入前已失效，曲线写入已被拒绝。");
-        _hardware.SetCurveDuty(dutyPercent);
+        if (lowSpeedSample is null) _hardware.SetCurveDuty(dutyPercent);
+        else _hardware.SetLowDuty(dutyPercent, lowSpeedSample);
     }
 
     public void RestoreAutomatic()
@@ -53,6 +61,11 @@ internal sealed class GuardianLeasedFanTarget : IFanControlTarget
         // Control is handed back: no curve write may follow until a later pass re-validates the lease.
         _leaseGate.Close();
         _hardware.RestoreAutomatic();
-        _leaseStore.ClearOwned(Environment.ProcessId);
+        if (_leaseStore.Read() is { } owned &&
+            owned.ProcessId == Environment.ProcessId &&
+            owned.ProcessStartUtc == GuardianProcessIdentity.CurrentStartUtc)
+            _leaseStore.ClearOwned(owned);
+        else
+            _leaseStore.ClearOwned(Environment.ProcessId);
     }
 }

@@ -1,6 +1,6 @@
 [CmdletBinding()]
 param(
-    [string]$Version = '0.1.0',
+    [string]$Version = '0.3.0',
     # Payload directory that holds release-manifest.json. Defaults to the publisher's
     # default output; pass the same value used for publish-release.ps1 -OutputRoot when
     # the payload was produced somewhere else. Relative paths are resolved against the

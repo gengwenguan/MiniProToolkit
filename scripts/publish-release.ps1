@@ -1,6 +1,6 @@
 [CmdletBinding()]
 param(
-    [string]$Version = '0.1.0',
+    [string]$Version = '0.3.0',
     [string]$OutputRoot = 'dist',
     [switch]$SkipTests
 )
@@ -28,16 +28,7 @@ $publishStartUtc = [DateTime]::UtcNow
 # Lines copied verbatim into the payload below; also used by the copy-fidelity gate and the
 # freshness gate, so the shipped set cannot silently drift away from the verified set.
 $shippedDocs = @(
-    'phase-3-validation.md',
-    'phase-4-validation.md',
-    'phase-5-validation.md',
-    'release-packaging.md',
-    'fan-calibration.md',
-    'fan-control-hardening.md',
-    'history-and-diagnostics.md',
-    'performance-review.md',
-    'profile-automation-and-installer.md',
-    'product-roadmap.md'
+    'fan-control-hardening.md'
 )
 
 # Payload capability symbols. Every payload must contain these type names, otherwise the
@@ -47,35 +38,38 @@ $shippedDocs = @(
 $capabilitySymbols = [ordered]@{
     'App\MiniProToolkit.Core.dll' = @(
         'FanCurveLeaseGate',
-        'TaskbarRefreshPolicy',
-        'FixedRpmControlSession',
-        'CpuDisplaySourceSettings',
-        'ProfileAutomationProcessCondition',
-        'ShutdownPhase',
-        'PowerTransitionPolicy',
-        'OsdEventTemplates',
-        'CpuClassFrequencyReading',
-        'AuxTemperatureSelector',
-        'SystemControlWriteResult',
+        'FanSpeedSteps',
+        'FanStepSession',
+        'FanModeControl',
+        'AppPreferencesStore',
+        'DefaultForMode',
+        'TryApplyCurrentModeOnStartup',
+        'EnableFixed',
+        'FanStopPolicy',
+        'DisableFixed',
+        'FanModeStepStore',
+        'SaveOnly',
+        'HandBack',
+        'FanTrendHistory',
+        'FanCurveRpmTrackingController',
+        'GuardianCurveWriteLeasePolicy',
         'ToolkitCommandRequestCache',
-        'TaskbarDisplaySettings',
-        'FloatingStatusSettings',
-        'TaskbarRenderSignature',
         'BoundedTextLog'
     )
     'App\MiniProToolkit.dll' = @(
-        'DisplaySourceSettingsWindow',
-        'TaskbarStatusWindow',
-        'IsExpectedCommandPipeServer',
-        'FloatingStatusWindow',
-        'FloatingStatusSettingsWindow',
-        'TaskbarSettingsWindow'
+        'FanWindow',
+        'FixedToggled',
+        'FanTrendPanel',
+        'GuardianLeasedFanTarget',
+        'StartupRegistration',
+        'IsExpectedCommandPipeServer'
     )
     'App\MiniProToolkit.Hardware.dll' = @(
-        'CpuClassFrequencyReader',
-        'LibreHardwareMonitorAuxTemperatureSensor',
-        'AudioEndpointReader',
-        'BrightnessReader'
+        'PowerSwitchHardware',
+        'SetLowDuty',
+        'CpuMonitor',
+        'CpuPowerCounters',
+        'CpuFrequencyReader'
     )
     'Guardian\MiniProToolkit.Guardian.dll' = @('GuardianWorker')
 }
@@ -251,9 +245,9 @@ function Get-ReleaseSourceFile {
         $full = Join-Path $RepositoryRoot $directory
         if (-not (Test-Path -LiteralPath $full -PathType Container)) { continue }
         $files += @(Get-ChildItem -LiteralPath $full -Recurse -File |
-            Where-Object { $_.FullName -notmatch '\\(bin|obj)\\' })
+            Where-Object { $_.FullName -notmatch '[\\/](bin|obj)[\\/]' })
     }
-    foreach ($relativePath in @('README.md', 'THIRD-PARTY-NOTICES.md', 'Directory.Build.props', 'installer\MiniProToolkit.iss')) {
+    foreach ($relativePath in @('README.md', 'LICENSE', 'docs/license.md', 'docs/architecture.md', 'THIRD-PARTY-NOTICES.md', 'Directory.Build.props', 'installer\MiniProToolkit.iss')) {
         $full = Join-Path $RepositoryRoot $relativePath
         if (Test-Path -LiteralPath $full -PathType Leaf) { $files += Get-Item -LiteralPath $full }
     }
@@ -634,10 +628,13 @@ function Remove-PublishStaging {
         [Parameter(Mandatory)][string]$TransactionId
     )
     if (-not (Test-Path -LiteralPath $StagingRoot)) { return }
-    $resolvedBase = [System.IO.Path]::GetFullPath($OutputBase).TrimEnd('\')
-    $resolvedStaging = [System.IO.Path]::GetFullPath($StagingRoot).TrimEnd('\')
+    $separator = [System.IO.Path]::DirectorySeparatorChar
+    $resolvedBase = [System.IO.Path]::GetFullPath($OutputBase).TrimEnd($separator)
+    $resolvedStaging = [System.IO.Path]::GetFullPath($StagingRoot).TrimEnd($separator)
+    $resolvedParent = [System.IO.Path]::GetDirectoryName($resolvedStaging)
+    if ($null -ne $resolvedParent) { $resolvedParent = $resolvedParent.TrimEnd($separator) }
     $expectedLeaf = ".publish-staging-$TransactionId"
-    if (-not $resolvedStaging.StartsWith($resolvedBase + '\', [System.StringComparison]::OrdinalIgnoreCase) -or
+    if ($resolvedParent -ne $resolvedBase -or
         [System.IO.Path]::GetFileName($resolvedStaging) -ne $expectedLeaf) {
         throw "Refusing to clean a staging directory this run did not create: $StagingRoot"
     }
@@ -766,6 +763,10 @@ try {
     # Third-party notices live under docs\ so that install/upgrade/repair staging
     # (which copies the App, Guardian, scripts and docs directories) always carries them.
     Copy-Item -LiteralPath (Join-Path $root 'THIRD-PARTY-NOTICES.md') -Destination $docs -Force
+    Copy-Item -LiteralPath (Join-Path $root 'LICENSE') -Destination $docs -Force
+    $licenseNotes = Get-Content -LiteralPath (Join-Path $root 'docs/license.md') -Raw -Encoding UTF8
+    [System.IO.File]::WriteAllText((Join-Path $docs 'license.md'), ($licenseNotes -replace '\]\(\.\./', ']('),
+        (New-Object System.Text.UTF8Encoding($false)))
 
     # Every relative markdown link inside the payload documentation must resolve inside
     # the payload; a link that only works in the repository would be broken for the user
@@ -831,6 +832,10 @@ try {
             Source = (Join-Path (Join-Path $root 'docs') $docName)
             Payload = (Join-Path $docs $docName)
         }
+    }
+    $copyPairs += [pscustomobject]@{
+        Source = (Join-Path $root 'LICENSE')
+        Payload = (Join-Path $docs 'LICENSE')
     }
     $copyPairs += [pscustomobject]@{
         Source = (Join-Path $root 'THIRD-PARTY-NOTICES.md')

@@ -1,10 +1,11 @@
-Set-StrictMode -Version Latest
+﻿Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
 $script:ServiceName = 'MiniProToolkitGuardian'
 $script:AppProcessName = 'MiniProToolkit'
 $script:RunKeyPath = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
 $script:RunValueName = 'MiniProToolkit'
+$script:ShortcutName = 'MINI PRO 控制中心.lnk'
 
 function Get-PackageRoot {
     param([string]$Value)
@@ -186,16 +187,9 @@ function Assert-PackagePayload {
         (Join-Path $PackageRoot 'scripts\validate-package.ps1'),
         (Join-Path $PackageRoot 'docs\README.md'),
         (Join-Path $PackageRoot 'docs\architecture.md'),
-        (Join-Path $PackageRoot 'docs\release-packaging.md'),
-        (Join-Path $PackageRoot 'docs\phase-3-validation.md'),
-        (Join-Path $PackageRoot 'docs\phase-4-validation.md'),
-        (Join-Path $PackageRoot 'docs\phase-5-validation.md'),
-        (Join-Path $PackageRoot 'docs\fan-calibration.md'),
         (Join-Path $PackageRoot 'docs\fan-control-hardening.md'),
-        (Join-Path $PackageRoot 'docs\history-and-diagnostics.md'),
-        (Join-Path $PackageRoot 'docs\performance-review.md'),
-        (Join-Path $PackageRoot 'docs\profile-automation-and-installer.md'),
-        (Join-Path $PackageRoot 'docs\product-roadmap.md'),
+        (Join-Path $PackageRoot 'docs\license.md'),
+        (Join-Path $PackageRoot 'docs\LICENSE'),
         (Join-Path $PackageRoot 'docs\THIRD-PARTY-NOTICES.md'),
         (Join-Path $PackageRoot 'release-manifest.json')
     )
@@ -481,28 +475,38 @@ function Write-InstallState {
 function New-StartMenuShortcut {
     param([string]$InstallRoot)
     $programs = [Environment]::GetFolderPath('CommonPrograms')
-    $shortcutPath = Join-Path $programs 'MiniProToolkit.lnk'
+    $shortcutPath = Join-Path $programs $script:ShortcutName
     $shell = New-Object -ComObject WScript.Shell
     $shortcut = $shell.CreateShortcut($shortcutPath)
     $shortcut.TargetPath = Join-Path $InstallRoot 'App\MiniProToolkit.exe'
     $shortcut.Arguments = ''
     $shortcut.WorkingDirectory = Join-Path $InstallRoot 'App'
-    $shortcut.Description = 'MiniProToolkit control center'
+    $shortcut.Description = 'MINI PRO 控制中心'
     $shortcut.Save()
+    # A 0.2.7 Setup or ZIP installation can have an old Start menu or public desktop link.
+    # Keep an existing desktop shortcut when upgrading; only migrate links to this exact exe.
+    foreach ($folder in @($programs, [Environment]::GetFolderPath('CommonDesktopDirectory'))) {
+        $old = Join-Path $folder 'MiniProToolkit.lnk'
+        if (-not (Test-Path -LiteralPath $old -PathType Leaf)) { continue }
+        if ($shell.CreateShortcut($old).TargetPath -ne $shortcut.TargetPath) { continue }
+        $new = Join-Path $folder $script:ShortcutName
+        if (-not (Test-Path -LiteralPath $new)) { Rename-Item -LiteralPath $old -NewName $script:ShortcutName }
+        elseif ($shell.CreateShortcut($new).TargetPath -eq $shortcut.TargetPath) { Remove-Item -LiteralPath $old }
+    }
 }
 
 function Remove-Shortcuts {
     param([string]$InstallRoot)
-    $programs = [Environment]::GetFolderPath('CommonPrograms')
-    $shortcutPath = Join-Path $programs 'MiniProToolkit.lnk'
-    if (-not (Test-Path -LiteralPath $shortcutPath)) { return }
     $shell = New-Object -ComObject WScript.Shell
-    $shortcut = $shell.CreateShortcut($shortcutPath)
-    $target = [string]$shortcut.TargetPath
-    if ([string]::IsNullOrWhiteSpace($target)) { return }
-    $target = [System.IO.Path]::GetFullPath($target)
-    $root = [System.IO.Path]::GetFullPath($InstallRoot).TrimEnd([System.IO.Path]::DirectorySeparatorChar) + [System.IO.Path]::DirectorySeparatorChar
-    if ($target.StartsWith($root, [StringComparison]::OrdinalIgnoreCase)) { Remove-Item -LiteralPath $shortcutPath -Force }
+    $target = Join-Path $InstallRoot 'App\MiniProToolkit.exe'
+    foreach ($folder in @('CommonPrograms', 'CommonDesktopDirectory')) {
+        foreach ($name in @($script:ShortcutName, 'MiniProToolkit.lnk')) {
+            $link = Join-Path ([Environment]::GetFolderPath($folder)) $name
+            if ((Test-Path -LiteralPath $link -PathType Leaf) -and $shell.CreateShortcut($link).TargetPath -eq $target) {
+                Remove-Item -LiteralPath $link -Force
+            }
+        }
+    }
 }
 
 function Set-StartupRegistration {

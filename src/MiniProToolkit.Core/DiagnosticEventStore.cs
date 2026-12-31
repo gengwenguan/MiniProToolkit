@@ -117,10 +117,9 @@ public sealed class DiagnosticEventStore
         Enumerable.Range(1, RetainedFiles).Reverse().Select(i => $"{Path}.{i}").Append(Path);
 
     /// <summary>
-    /// Write gate: every existing parent directory must be a real directory (same walk as
-    /// <see cref="TelemetryMaintenance.IsSafeDirectory"/>) and neither the live file nor any archive
-    /// may be a reparse point. Checked for the complete archive set before any rename, so a partial
-    /// rotation cannot happen.
+    /// Write gate: every existing parent directory must be a real directory and neither the live file
+    /// nor any archive may be a reparse point. Checked for the complete archive set before any
+    /// rename, so a partial rotation cannot happen.
     /// </summary>
     private void EnsureWriteTargetIsSafe(string directory)
     {
@@ -131,7 +130,12 @@ public sealed class DiagnosticEventStore
 
     private static bool IsSafeDirectory(string directory)
     {
-        try { return TelemetryMaintenance.IsSafeDirectory(directory); }
+        try
+        {
+            for (var info = new DirectoryInfo(System.IO.Path.GetFullPath(directory)); info is not null; info = info.Parent)
+                if (info.Exists && (info.Attributes & FileAttributes.ReparsePoint) != 0) return false;
+            return true;
+        }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException or System.Security.SecurityException)
         {
             return false;

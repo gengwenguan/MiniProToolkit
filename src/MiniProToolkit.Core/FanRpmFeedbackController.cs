@@ -74,18 +74,26 @@ public sealed class FanRpmFeedbackController
     {
         var minRpm = _calibration.RpmForDuty(_minimumDuty);
         var maxRpm = _calibration.RpmForDuty(_maximumDuty);
-        _targetRpm = Math.Clamp(requestedRpm, minRpm, maxRpm);
-        _currentDuty = Math.Clamp(initialDuty, _minimumDuty, _maximumDuty);
+        int clamped = Math.Clamp(requestedRpm, minRpm, maxRpm);
+        return Start(new FanRpmTargetResult(requestedRpm, clamped, initialDuty, clamped != requestedRpm));
+    }
+
+    internal FanRpmFeedbackDecision Start(FanRpmTargetResult target)
+    {
+        _targetRpm = target.ClampedRpm;
+        _currentDuty = Math.Clamp(target.DutyPercent, _minimumDuty, _maximumDuty);
         _faultSamples = 0;
         _stallSamples = 0;
         LastErrorRpm = null;
         _started = true;
         State = FanRpmFeedbackState.WaitingForRpm;
-        Status = requestedRpm == _targetRpm ? "闭环等待反馈" : "目标已钳制，闭环等待反馈";
+        Status = target.WasClamped ? "目标已钳制，闭环等待反馈" : "闭环等待反馈";
         return Decision(FanRpmFeedbackAction.NoChange, null, Status);
     }
 
-    public FanRpmFeedbackDecision Evaluate(int? actualRpm)
+    public FanRpmFeedbackDecision Evaluate(int? actualRpm) => Evaluate(actualRpm, _minimumDuty, skipDutyAdjustment: false);
+
+    internal FanRpmFeedbackDecision Evaluate(int? actualRpm, int minimumDuty, bool skipDutyAdjustment = false)
     {
         if (!_started)
             return Decision(FanRpmFeedbackAction.NoChange, null, "未启用");
@@ -118,6 +126,14 @@ public sealed class FanRpmFeedbackController
             _stallSamples = 0;
         }
 
+        if (skipDutyAdjustment)
+        {
+            _faultSamples = 0;
+            State = FanRpmFeedbackState.WaitingForRpm;
+            Status = "已应用新目标，等待转速反馈";
+            return Decision(FanRpmFeedbackAction.NoChange, error, Status);
+        }
+
         var absoluteError = Math.Abs(error);
         if (absoluteError <= _deadbandRpm)
         {
@@ -129,7 +145,7 @@ public sealed class FanRpmFeedbackController
 
         var atDutyLimit = error > 0
             ? _currentDuty >= _maximumDuty
-            : _currentDuty <= _minimumDuty;
+            : _currentDuty <= minimumDuty;
         if (atDutyLimit)
         {
             _faultSamples++;
@@ -153,7 +169,7 @@ public sealed class FanRpmFeedbackController
         _faultSamples = 0;
         var direction = error > 0 ? 1 : -1;
         var magnitude = Math.Clamp((int)Math.Ceiling(absoluteError / 500.0), 1, _maximumAdjustmentDuty);
-        var nextDuty = Math.Clamp(_currentDuty + direction * magnitude, _minimumDuty, _maximumDuty);
+        var nextDuty = Math.Clamp(_currentDuty + direction * magnitude, minimumDuty, _maximumDuty);
         if (nextDuty == _currentDuty)
             return Decision(FanRpmFeedbackAction.NoChange, error, Status);
 
@@ -161,6 +177,14 @@ public sealed class FanRpmFeedbackController
         _currentDuty = nextDuty;
         Status = error > 0 ? "正在提高 duty" : "正在降低 duty";
         return Decision(FanRpmFeedbackAction.AdjustDuty, error, Status);
+    }
+
+    // Keep the stall/fault counters when the user drags a live target. The caller commits the
+    // new feed-forward duty together with this tick's feedback correction in one guarded write.
+    internal void Retarget(FanRpmTargetResult target)
+    {
+        _targetRpm = target.ClampedRpm;
+        _currentDuty = target.DutyPercent;
     }
 
     public void Stop()

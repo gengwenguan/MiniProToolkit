@@ -475,6 +475,27 @@ public sealed class FixedRpmControlSessionTests
         Assert.Equal(FanRpmFeedbackState.TargetUnreachable, feedback.Evaluate(3000).State);
     }
 
+    [Fact]
+    public void RetargetWritesExactFeedForwardWithoutSameFrameOvershoot()
+    {
+        var writes = new List<int>();
+        var calibration = new FanCalibration([new(40, 2000), new(100, 5000)]);
+        var session = new FixedRpmControlSession(calibration, writes.Add, () => { }, _clock, fullRange: true);
+        session.Start(3000); // 60 % feed-forward
+        Assert.Equal(new[] { 60 }, writes);
+
+        _clock.Advance(TimeSpan.FromSeconds(1));
+        // Actual RPM is still 3000 when user drags to 800 RPM (16 % feed-forward).
+        session.Tick(Snapshot(3000), guardianRunning: true, leaseValid: true, requestedRpm: 800);
+        Assert.Equal(16, writes[^1]);
+        Assert.Equal(FanRpmFeedbackState.WaitingForRpm, session.State);
+
+        // Next tick with still-high RPM may apply bounded feedback adjustment.
+        _clock.Advance(TimeSpan.FromSeconds(1));
+        session.Tick(Snapshot(3000), guardianRunning: true, leaseValid: true, requestedRpm: 800);
+        Assert.True(writes[^1] < 16);
+    }
+
     private sealed class FakeClock : TimeProvider
     {
         private long _ticks;
